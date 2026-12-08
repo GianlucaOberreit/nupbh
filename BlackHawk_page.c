@@ -1,0 +1,619 @@
+// BlackHawk_page is a program aimed at computing the the Page f(M,a*) and g(M,a*) factors of a Kerr Black Hole
+// Last modification: 27 May 2026
+// Authors: A. Arbey (alexandre.arbey@ens-lyon.fr), M. Calza, L. Malacher, D. Pedrotti, Y.F. Perez-Gonzalez
+
+#include "src/include.h"
+
+int nb_particles = 15; // nb of SM particles
+
+int grav = 0; // additional graviton
+int ADD_DM = 1; // additional DM
+double spin_DM = 0.; // DM spin
+double m_DM = 0.; // DM mass (in GeV)
+double dof_DM = 1.; // DM nb of degrees of freedom
+
+int nb_a = 50; // nb of spin values in the Kerr greybody factor tables
+int nb_x = 200; // nb of energies in the greybody factor tables
+int nb_particle_spins = 5; // nb of particle spins (5 for Kerr BHs)
+int nb_masses = 1000; // nb of masses to tabulate
+double Mmax = 1.e+46; // maximum mass to tabulate, in GeV (minimum is the Planck mass)
+
+
+void read_gamma_tables_Kerr(double ***gammas,double *gamma_a,double *gamma_x){
+	// This function reads the Kerr greybody factors tables.
+	
+	char **gamma_names = (char **)malloc(nb_particle_spins*sizeof(char *));
+	for(int i = 0;i<nb_particle_spins;i++){
+		gamma_names[i] = (char *)malloc(64*sizeof(char));
+	};
+	sprintf(gamma_names[0],"./src/tables/gamma_tables/spin_0.txt");
+	sprintf(gamma_names[1],"./src/tables/gamma_tables/spin_1.txt");
+	sprintf(gamma_names[2],"./src/tables/gamma_tables/spin_2.txt");
+	sprintf(gamma_names[3],"./src/tables/gamma_tables/spin_0.5.txt");
+	sprintf(gamma_names[4],"./src/tables/gamma_tables/spin_1.5.txt");
+	
+	char dummy[32];
+	FILE *table;
+	for(int i = 0;i<nb_particle_spins;i++){
+		table = fopen(gamma_names[i],"r");
+		rewind(table);
+		if(!table){
+			printf("\n[read_simple_tables] : ERROR COULD NOT FIND TABLE %s !\n",gamma_names[i]);
+			fflush(stdout);
+			return;
+		};
+		fscanf(table,"%s",dummy);
+		for(int j = 0;j<nb_x;j++){
+			fscanf(table,"%lf",&(gamma_x[j]));
+		};
+		for(int j = 0;j<nb_a;j++){
+			fscanf(table,"%lf",&(gamma_a[j]));
+			for(int k = 0;k<nb_x;k++){
+				fscanf(table,"%lf",&(gammas[i][j][k]));
+			};
+		};
+		fclose(table);
+	};
+	for(int i = 0;i<nb_particle_spins;i++){
+		free(gamma_names[i]);
+	};
+	return;
+};
+
+void read_fM_fits_Kerr(double ***fits){
+	// This function reads the tables fitting asymptotic Kerr emissivities.
+	
+	char **table_names;
+	table_names = (char **)malloc(nb_particle_spins*sizeof(char *));
+	for(int i = 0;i<nb_particle_spins;i++){
+		table_names[i] = (char *)malloc(64*sizeof(char));
+	};
+	sprintf(table_names[0],"./src/tables/gamma_tables/spin_0_fits.txt");
+	sprintf(table_names[1],"./src/tables/gamma_tables/spin_1_fits.txt");
+	sprintf(table_names[2],"./src/tables/gamma_tables/spin_2_fits.txt");
+	sprintf(table_names[3],"./src/tables/gamma_tables/spin_0.5_fits.txt");
+	sprintf(table_names[4],"./src/tables/gamma_tables/spin_1.5_fits.txt");
+	
+	FILE *file;
+	char dummy[32];
+	for(int i = 0;i<nb_particle_spins;i++){
+		file = fopen(table_names[i],"r");
+		if(file == 0){
+			printf("[read_asymp_fits] : ERROR COULD NOT OPEN FILE %s !\n",table_names[i]);
+			fflush(stdout);
+			return;
+		};
+		rewind(file);
+		for(int j = 0;j<8;j++){
+			fscanf(file,"%s",dummy);
+		};
+		for(int j = 0;j<nb_a;j++){
+			fscanf(file,"%s",dummy);
+			for(int k = 0;k<7;k++){
+				fscanf(file,"%lf",&(fits[i][j][k]));
+			};
+		};
+		fclose(file);
+	};
+	for(int i = 0;i<nb_particle_spins;i++){
+		free(table_names[i]);
+	};
+	return;
+};
+
+double nb_spin_0(double E,double *ms){
+	// This function computes the number of spin 0 dof.
+	
+	double result = 0.;
+	if(ADD_DM && spin_DM == 0. && E > m_DM){
+		result += dof_DM; // ADD
+	};
+	if(E > ms[5]){ // Higgs contribution
+		result += 1.; // Higgs boson (1 helicity state)
+	};
+	return result;
+};
+
+double nb_spin_1(double E,double *ms){
+	// This function computes the number of spin 1 dof.
+	
+	double result = 2.; // photon contribution (2 helicity states)
+	if(ADD_DM && spin_DM == 1. && E > m_DM){
+		result += dof_DM; // ADD
+	};
+	if(E > ms[13]){ // W+- boson contribution
+		result += 6.; // W+- bosons (2 particle species)*(3 helicity states)
+	};
+	if(E > ms[14]){ // Z0 boson contribution
+		result += 3.; // Z0 boson (3 helicity states)
+	};
+	if(E > ms[4]){ // gluons contribution
+		result += 16.; // gluons (8 particle species)*(2 helicity states)
+	};
+	return result;
+};
+
+double nb_spin_2(double E,double *ms){
+	// This function computes the number of spin 2 dof.
+	
+	double result = grav*2.; // graviton (2 polarization states)
+	if(ADD_DM && spin_DM == 2. && E > m_DM){
+		result += dof_DM; // ADD
+	};
+	return result;
+};
+
+double nb_spin_05(double E,double *ms){
+	// This function computes the number of spin 1/2 dof.
+	
+	double result = 6.; // neutrinos (3 particle species)*(1 helicity state)*(2 for antiparticles)
+	if(ADD_DM && spin_DM == 0.5 && E > m_DM){
+		result += dof_DM; // ADD
+	};
+	if(E > ms[0]){ // bottom quark contribution
+		result += 12.; // bottom quark (2 helicity states)*(3 color states)*(2 for antiparticles)
+	};
+	if(E > ms[1]){ // charm quark contribution
+		result += 12.; // charm quark (2 helicity states)*(3 color states)*(2 for antiparticles)
+	};
+	if(E > ms[2]){ // down quark contribution
+		result += 12.; // down quark (2 helicity states)*(3 color states)*(2 for antiparticles)
+	};
+	if(E > ms[3]){ // electron contribution
+		result += 4.; // electrons (2 helicity states)*(2 for antiparticles)
+	};
+	if(E > ms[6]){ // muon contribution
+		result += 4.; // muon (2 helicity states)*(2 for antiparticles)
+	};
+	if(E > ms[9]){ // strange quark contribution
+		result += 12.; // strange quark (2 helicity states)*(3 color states)*(2 for antiparticles)
+	};
+	if(E > ms[10]){ // tau contribution
+		result += 4.; // tau (2 helicity states)*(2 for antiparticles)
+	};
+	if(E > ms[11]){ // top quark contribution
+		result += 12.; // top quark (2 helicity states)*(3 color states)*(2 for antiparticles)
+	};
+	if(E > ms[12]){ // up quark contribution
+		result += 12.; // up quark (2 helicity states)*(3 color states)*(2 for antiparticles)
+	};
+	return result;
+};
+
+double nb_spin_15(double E,double *ms){
+	// This function computes the number of spin 3/2 dof.
+	
+	double result = 0.;
+	if(ADD_DM && spin_DM == 1.5 && E > m_DM){
+		result += dof_DM;
+	};
+	return result;
+};
+
+double sum_gammas_Kerr(double M,double a,double E,double ***gammas,int i,double *gamma_x,double ***fits,double *ms){
+	// This function computes the sum over the dof of the Kerr emissivity.
+	
+	double x = 2.*E*M*G;
+	double result = 0.;
+	if(x <= 0.01){ // low-energy fit
+		result += nb_spin_0(E,ms)*pow(10.,fits[0][i][0]*log10(2.*E*M*G) + fits[0][i][1])/(2.*pi); // spin 0 particles
+		result += nb_spin_1(E,ms)*pow(10.,fits[1][i][0]*log10(2.*E*M*G) + fits[1][i][1])/(2.*pi); // spin 1 particles
+		result += nb_spin_2(E,ms)*pow(10.,fits[2][i][0]*log10(2.*E*M*G) + fits[2][i][1])/(2.*pi); // spin 2 particles
+		result += nb_spin_05(E,ms)*pow(10.,fits[3][i][0]*log10(2.*E*M*G) + fits[3][i][1])/(2.*pi); // spin 1/2 particles
+		result += nb_spin_15(E,ms)*pow(10.,fits[4][i][0]*log10(2.*E*M*G) + fits[4][i][1])/(2.*pi); // spin 3/2 particles
+	}
+	else if(x >= 5.){ // high-energy fit
+		result += nb_spin_0(E,ms)*pow(10.,fits[0][i][2]*(2.*M*E*G) + fits[0][i][3] + fits[0][i][4]*cos(fits[0][i][6]*2.*E*M*G) + fits[0][i][5]*sin(fits[0][i][6]*2.*E*M*G))/(2.*pi); // spin 0 particles
+		result += nb_spin_1(E,ms)*pow(10.,fits[1][i][2]*(2.*M*E*G) + fits[1][i][3] + fits[1][i][4]*cos(fits[1][i][6]*2.*E*M*G) + fits[1][i][5]*sin(fits[1][i][6]*2.*E*M*G))/(2.*pi); // spin 1 particles
+		result += nb_spin_2(E,ms)*pow(10.,fits[2][i][2]*(2.*M*E*G) + fits[2][i][3] + fits[2][i][4]*cos(fits[2][i][6]*2.*E*M*G) + fits[2][i][5]*sin(fits[2][i][6]*2.*E*M*G))/(2.*pi); // spin 2 particles
+		result += nb_spin_05(E,ms)*pow(10.,fits[3][i][2]*(2.*M*E*G) + fits[3][i][3] + fits[3][i][4]*cos(fits[3][i][6]*2.*E*M*G) + fits[3][i][5]*sin(fits[3][i][6]*2.*E*M*G))/(2.*pi); // spin 1/2 particles
+		result += nb_spin_15(E,ms)*pow(10.,fits[4][i][2]*(2.*M*E*G) + fits[4][i][3] + fits[4][i][4]*cos(fits[4][i][6]*2.*E*M*G) + fits[4][i][5]*sin(fits[4][i][6]*2.*E*M*G))/(2.*pi); // spin 3/2 particles
+	}
+	else{ // tabulated value
+		int counter_x = 0;
+		while(counter_x < nb_x - 1 && 2.*E*M*G >= gamma_x[counter_x]){
+			counter_x++;
+		};
+		result += nb_spin_0(E,ms)*(gammas[0][i][counter_x-1] + (gammas[0][i][counter_x] - gammas[0][i][counter_x-1])/(gamma_x[counter_x] - gamma_x[counter_x-1])*(2.*E*M*G - gamma_x[counter_x-1]))/(2.*pi); // spin 0 particles
+		result += nb_spin_1(E,ms)*(gammas[1][i][counter_x-1] + (gammas[1][i][counter_x] - gammas[1][i][counter_x-1])/(gamma_x[counter_x] - gamma_x[counter_x-1])*(2.*E*M*G - gamma_x[counter_x-1]))/(2.*pi); // spin 1 particles
+		result += nb_spin_2(E,ms)*(gammas[2][i][counter_x-1] + (gammas[2][i][counter_x] - gammas[2][i][counter_x-1])/(gamma_x[counter_x] - gamma_x[counter_x-1])*(2.*E*M*G - gamma_x[counter_x-1]))/(2.*pi); // spin 2 particles
+		result += nb_spin_05(E,ms)*(gammas[3][i][counter_x-1] + (gammas[3][i][counter_x] - gammas[3][i][counter_x-1])/(gamma_x[counter_x] - gamma_x[counter_x-1])*(2.*E*M*G - gamma_x[counter_x-1]))/(2.*pi); // spin 1/2 particles
+		result += nb_spin_15(E,ms)*(gammas[4][i][counter_x-1] + (gammas[4][i][counter_x] - gammas[4][i][counter_x-1])/(gamma_x[counter_x] - gamma_x[counter_x-1])*(2.*E*M*G - gamma_x[counter_x-1]))/(2.*pi); // spin 3/2 particles
+	};
+	return result;
+};
+
+void compute_fM_Kerr(double **fM,double *masses,double ***gammas,double *gamma_a,double *gamma_x,double ***fits,double *ms){
+	// This function computes the value of f(M,a*).
+	
+	double temp;
+	double *energies;
+	int nb_energies = 1000;
+	energies = (double *)malloc(nb_energies*sizeof(double));
+	for(int i = 0;i<nb_a;i++){
+		printf("%i/%i ",i+1,nb_a);
+		fflush(stdout);
+		for(int j = 0;j<nb_masses;j++){
+			temp = temp_Kerr(masses[j],gamma_a[i]);
+			for(int k = 0;k<nb_energies;k++){
+				energies[k] = pow(10.,log10(temp*1.e-5) + (log10(temp*1.e+5) - log10(temp*1.e-5))/(nb_energies - 1)*k);
+			};
+			for(int k = 0;k<nb_energies-1;k++){
+				fM[j][i] += (energies[k+1] - energies[k])*energies[k]*pow(masses[j],2.)*sum_gammas_Kerr(masses[j],gamma_a[i],energies[k],gammas,i,gamma_x,fits,ms);
+			};
+		};
+	};
+	free(energies);
+	return;
+};
+
+void write_fM_Kerr(double **fM,double *masses,double *gamma_a,char *f_name){
+	// This function writes the f(M,a*) tables.
+	
+	FILE *file = fopen(f_name,"w+"); // WARNING
+	if(!file){
+		printf("\n Could not open file %s\n",f_name);
+		fflush(stdout);
+		return;
+	};
+	rewind(file);
+	fprintf(file,"%15s","mass/a");
+	for(int i = 0;i<nb_a;i++){
+		fprintf(file,"%15.5e",gamma_a[i]);
+	};
+	fprintf(file,"\n");
+	for(int i = 0;i<nb_masses;i++){
+		fprintf(file,"%15.5e",masses[i]);
+		for(int j = 0;j<nb_a;j++){
+			fprintf(file,"%15.5e",fM[i][j]);
+		};
+		fprintf(file,"\n");
+	};
+	fclose(file);
+	return;
+};
+
+void read_gamma_tables_Kerr_2(double ***gammas,double *gamma_a,double *gamma_x){
+	// This function reads the m*greybody factors tables.
+	
+	char **gamma_names = (char **)malloc(nb_particle_spins*sizeof(char *));
+	for(int i = 0;i<nb_particle_spins;i++){
+		gamma_names[i] = (char *)malloc(64*sizeof(char));
+	};
+	sprintf(gamma_names[0],"./src/tables/gamma_tables/g_spin_0.txt");
+	sprintf(gamma_names[1],"./src/tables/gamma_tables/g_spin_1.txt");
+	sprintf(gamma_names[2],"./src/tables/gamma_tables/g_spin_2.txt");
+	sprintf(gamma_names[3],"./src/tables/gamma_tables/g_spin_0.5.txt");
+	sprintf(gamma_names[4],"./src/tables/gamma_tables/g_spin_1.5.txt");
+	
+	char dummy[32];
+	FILE *table;
+	for(int i = 0;i<nb_particle_spins;i++){
+		table = fopen(gamma_names[i],"r");
+		rewind(table);
+		if(!table){
+			printf("\n[read_simple_tables] : ERROR COULD NOT FIND TABLE %s !\n",gamma_names[i]);
+			fflush(stdout);
+			return;
+		};
+		fscanf(table,"%s",dummy);
+		for(int j = 0;j<nb_x;j++){
+			fscanf(table,"%lf",&(gamma_x[j]));
+		};
+		for(int j = 0;j<nb_a;j++){
+			fscanf(table,"%lf",&(gamma_a[j]));
+			for(int k = 0;k<nb_x;k++){
+				fscanf(table,"%lf",&(gammas[i][j][k]));
+			};
+		};
+		fclose(table);
+	};
+	for(int i = 0;i<nb_particle_spins;i++){
+		free(gamma_names[i]);
+	};
+	return;
+};
+
+void read_gM_fits(double ***fits){
+	// This function reads the tables fitting m*asymptotic Kerr emissivities.
+	
+	char **table_names;
+	table_names = (char **)malloc(nb_particle_spins*sizeof(char *));
+	for(int i = 0;i<nb_particle_spins;i++){
+		table_names[i] = (char *)malloc(64*sizeof(char));
+	};
+	sprintf(table_names[0],"./src/tables/gamma_tables/g_spin_0_fits.txt");
+	sprintf(table_names[1],"./src/tables/gamma_tables/g_spin_1_fits.txt");
+	sprintf(table_names[2],"./src/tables/gamma_tables/g_spin_2_fits.txt");
+	sprintf(table_names[3],"./src/tables/gamma_tables/g_spin_0.5_fits.txt");
+	sprintf(table_names[4],"./src/tables/gamma_tables/g_spin_1.5_fits.txt");
+	
+	FILE *file;
+	char dummy[32];
+	for(int i = 0;i<nb_particle_spins;i++){
+		file = fopen(table_names[i],"r");
+		if(file == 0){
+			printf("[read_asymp_fits] : ERROR COULD NOT OPEN FILE %s !\n",table_names[i]);
+			fflush(stdout);
+			return;
+		};
+		rewind(file);
+		for(int j = 0;j<8;j++){
+			fscanf(file,"%s",dummy);
+		};
+		for(int j = 0;j<nb_a;j++){
+			fscanf(file,"%s",dummy);
+			for(int k = 0;k<7;k++){
+				fscanf(file,"%lf",&(fits[i][j][k]));
+			};
+		};
+		fclose(file);
+	};
+	for(int i = 0;i<nb_particle_spins;i++){
+		free(table_names[i]);
+	};
+	return;
+};
+
+void compute_gM(double **gM,double *masses,double ***gammas,double *gamma_a,double *gamma_x,double ***fits,double *ms){
+	// This function computes the value of g(M,a).
+	
+	double temp;
+	double *energies;
+	int nb_energies = 1000;
+	energies = (double *)malloc(nb_energies*sizeof(double));
+	for(int i = 0;i<nb_a;i++){
+		printf("%i/%i ",i+1,nb_a);
+		fflush(stdout);
+		for(int j = 0;j<nb_masses;j++){
+			temp = temp_Kerr(masses[j],gamma_a[i]);
+			for(int k = 0;k<nb_energies;k++){
+				energies[k] = pow(10.,log10(temp*1.e-5) + (log10(temp*1.e+5) - log10(temp*1.e-5))/(nb_energies - 1)*k);
+			};
+			for(int k = 0;k<nb_energies-1;k++){
+				if(gamma_a[i] != 0.){
+					gM[j][i] += (energies[k+1] - energies[k])*masses[j]/gamma_a[i]*sum_gammas_Kerr(masses[j],gamma_a[i],energies[k],gammas,i,gamma_x,fits,ms);
+				};
+			};
+		};
+	};
+	for(int j = 0;j<nb_masses;j++){
+		gM[j][0] = gM[j][1] - (gM[j][2] - gM[j][1])/(gamma_a[2] - gamma_a[1])*(gamma_a[1] - gamma_a[0]);
+	};
+	free(energies);
+	return;
+};
+
+void write_gM(double **gM,double *masses,double *gamma_a,char *g_name){
+	// This function writes the g(M,a) tables.
+	
+	FILE *file = fopen(g_name,"w+"); // WARNING
+	if(!file){
+		printf("\n Could not open file %s\n",g_name);
+		fflush(stdout);
+		return;
+	};
+	rewind(file);
+	fprintf(file,"%15s","mass/a");
+	for(int i = 0;i<nb_a;i++){
+		fprintf(file,"%15.5e",gamma_a[i]);
+	};
+	fprintf(file,"\n");
+	for(int i = 0;i<nb_masses;i++){
+		fprintf(file,"%15.5e",masses[i]);
+		for(int j = 0;j<nb_a;j++){
+			fprintf(file,"%15.5e",gM[i][j]/G);
+		};
+		fprintf(file,"\n");
+	};
+	fclose(file);
+	return;
+};
+
+/* MAIN FUNCTION */
+
+int main(int argc, char **argv){
+
+    if(argc < 5){
+        printf("usage: %s <spin_DM> <spin_label> <outdir> <m_DM_MeV>...\n", argv[0]);
+        return 1;
+    }
+
+	int type=0; // Kerr metric
+		
+	char *f_name = (char *)malloc(256*sizeof(char));
+	char *g_name = (char *)malloc(256*sizeof(char));
+	
+	double ms[nb_particles+1]; // masses in GeV
+	ms[0] = 4.18; // bottom quark
+	ms[1] = 1.27; // charm quark
+	ms[2] = 4.7e-3; // down quark
+	ms[3] = 0.5109989461e-3; // electron
+	ms[4] = 200.e-3; // gluons, effective mass
+	ms[5] = 125.03; // Higgs boson
+	ms[6] = 105.6583745e-3; // muon
+	ms[7] = 0.; // neutrinos
+	ms[8] = 0.; // photon
+	ms[9] = 96e-3; // strange quark
+	ms[10] = 1.77686; // tau
+	ms[11] = 173.21; // top quark
+	ms[12] = 2.2e-3; // up quark
+	ms[13] = 80.403; // W boson
+	ms[14] = 91.1876; // Z boson
+	ms[15] = 0.; // graviton
+	
+	double *gamma_a;
+	double *gamma_x;
+	double ***gammas;
+	double ***fits;
+	
+	double *g_gamma_a;
+	double *g_gamma_x;
+	double ***g_gammas;
+	double ***g_fits;
+	
+	double *masses;
+	masses = (double *)malloc(nb_masses*sizeof(double));
+	for(int i = 0;i<nb_masses;i++){
+		masses[i] = pow(10.,log10(Mp) + (log10(Mmax) - log10(Mp))/(nb_masses - 1)*i);
+	};
+	
+	switch(type){
+		
+		case 0:{ // Kerr tables
+			nb_particle_spins = 5; // spins 0, 1, 2, 1/2 and 3/2
+			
+			gamma_a = (double *)malloc(nb_a*sizeof(double));
+			gamma_x = (double *)malloc(nb_x*sizeof(double));
+			gammas = (double ***)malloc(nb_particle_spins*sizeof(double **));
+			
+			g_gamma_a = (double *)malloc(nb_a*sizeof(double));
+			g_gamma_x = (double *)malloc(nb_x*sizeof(double));
+			g_gammas = (double ***)malloc(nb_particle_spins*sizeof(double **));
+			
+			printf(" Reading gamma tables...");
+			fflush(stdout);
+			
+			for(int i = 0;i<nb_particle_spins;i++){
+				gammas[i] = (double **)malloc(nb_a*sizeof(double *));
+				for(int j = 0;j<nb_a;j++){
+					gammas[i][j] = (double *)malloc(nb_x*sizeof(double));
+				};
+			};
+			
+			read_gamma_tables_Kerr(gammas,gamma_a,gamma_x);
+			
+			printf("\t DONE");
+			printf("\n Reading asymptotical fits...");
+			fflush(stdout);
+			
+			fits = (double ***)malloc(nb_particle_spins*sizeof(double **));
+			for(int i = 0;i<nb_particle_spins;i++){
+				fits[i] = (double **)malloc(nb_a*sizeof(double *));
+				for(int j = 0;j<nb_a;j++){
+					fits[i][j] = (double *)malloc(7*sizeof(double));
+				};
+			};
+			
+			read_fM_fits_Kerr(fits);
+			
+			printf("\t DONE");
+			printf("\n Reading m*gamma tables...");
+			fflush(stdout);
+			
+			for(int i = 0;i<nb_particle_spins;i++){
+				g_gammas[i] = (double **)malloc(nb_a*sizeof(double *));
+				for(int j = 0;j<nb_a;j++){
+					g_gammas[i][j] = (double *)malloc(nb_x*sizeof(double));
+				};
+			};
+			
+			read_gamma_tables_Kerr_2(g_gammas,g_gamma_a,g_gamma_x);
+			
+			printf("\t DONE");
+			printf("\n Reading m*fits...");
+			fflush(stdout);
+			
+			g_fits = (double ***)malloc(nb_particle_spins*sizeof(double **));
+			for(int i = 0;i<nb_particle_spins;i++){
+				g_fits[i] = (double **)malloc(nb_a*sizeof(double *));
+				for(int j = 0;j<nb_a;j++){
+					g_fits[i][j] = (double *)malloc(7*sizeof(double));
+				};
+			};
+			
+			read_gM_fits(g_fits);
+			
+			printf("\t\t DONE");
+			
+            for(int im = 4; im < argc; im++){
+                grav = 0;
+                ADD_DM = 1;
+                spin_DM = atof(argv[1]);
+                m_DM = atof(argv[im]) / 1.e3;   // MeV -> GeV
+                dof_DM = 1;
+                sprintf(f_name, "%s/f_add%s_m%s_nograv.txt", argv[3], argv[2], argv[im]);
+                sprintf(g_name, "%s/g_add%s_m%s_nograv.txt", argv[3], argv[2], argv[im]);
+                printf("\n\n Mass %s MeV (%d/%d)", argv[im], im - 3, argc - 4);
+
+				printf("\n Computing f(M,a*) table...");
+				fflush(stdout);
+				
+				double **fM;
+				fM = (double **)malloc(nb_masses*sizeof(double *));
+				for(int i = 0;i<nb_masses;i++){
+					fM[i] = (double *)malloc(nb_a*sizeof(double));
+					for(int j = 0;j<nb_a;j++){
+						fM[i][j] = 0.;
+					};
+				};
+				
+				compute_fM_Kerr(fM,masses,gammas,gamma_a,gamma_x,fits,ms);
+		
+				printf("\t DONE");
+				printf("\n Writing f(M,a*) table...");
+				
+				write_fM_Kerr(fM,masses,gamma_a,f_name);
+				
+				for(int i = 0;i<nb_masses;i++){
+					free(fM[i]);
+				};
+				free(fM);
+				
+				printf("\t DONE");
+				
+				printf("\n Computing g(M,a*) table...");
+				fflush(stdout);
+				
+				double **gM;
+				gM = (double **)malloc(nb_masses*sizeof(double *));
+				for(int i = 0;i<nb_masses;i++){
+					gM[i] = (double *)malloc(nb_a*sizeof(double));
+					for(int j = 0;j<nb_a;j++){
+						gM[i][j] = 0.;
+					};
+				};
+				
+				compute_gM(gM,masses,g_gammas,g_gamma_a,g_gamma_x,g_fits,ms);
+				
+				printf("\t DONE");
+				printf("\n Writing g(M,a) table...");
+				fflush(stdout);
+				
+				write_gM(gM,masses,g_gamma_a,g_name);
+				
+				for(int i = 0;i<nb_masses;i++){
+					free(gM[i]);
+				};
+				free(gM);
+				
+				printf("\t DONE\n");
+				fflush(stdout);
+			
+			}
+			
+			break;
+		};
+		
+		default:{
+			printf("\n [main] : ERROR wrong type!\n END OF EXECUTION");
+			fflush(stdout);
+			exit(0);
+		};
+	};
+	
+	printf("\n END OF EXECUTION\n");
+	fflush(stdout);
+	
+	return 0;
+};
+
+
+
+
+
+
+
+
+
+
