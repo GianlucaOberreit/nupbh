@@ -1,0 +1,6 @@
+*.ipynb filter=nbstripout
+
+*.ipynb	diff=jupyternotebook
+
+*.ipynb	merge=jupyternotebook
+*.ipynb diff=jupyternotebook merge=jupyternotebook

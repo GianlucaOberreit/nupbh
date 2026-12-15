@@ -13,10 +13,11 @@
             numpy scipy astropy matplotlib pytest pytest-cov
             jupyterlab ipykernel nbformat nbclient setuptools
             xarray
+            nbdime jupytext
           ]);
         in {
           default = pkgs.mkShell {
-            packages = [ python pkgs.gcc pkgs.gnumake pkgs.git ];
+            packages = [ python pkgs.nbstripout pkgs.gcc pkgs.gnumake pkgs.git ];
             shellHook = ''
               export PYTHONPATH="$PWD/src:$PYTHONPATH"
               echo "Run pytest, then jupyter lab. Build the vendor BlackHawk tree separately."
