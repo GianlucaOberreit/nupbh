@@ -23,7 +23,7 @@ jobs = [(M, a, m_DM) for (M,a, m_DM) in product(masses, spins, [None, *scalar_ma
 Job = tuple[float, float, int|None]
 
 KEEP = ["nu_e_secondary_spectrum.txt", "nu_mu_secondary_spectrum.txt", "dts.txt",
-        "nu_tau_secondary_spectrum.txt", "life_evolutions.txt", "BH_spectrum.txt"]
+        "nu_tau_secondary_spectrum.txt", "neutrinos_primary_spectrum.txt", "life_evolutions.txt", "BH_spectrum.txt"]
 DM_FILES = ["DM_primary_spectrum.txt"]
 
 def pretty_sci_notation(x: float) -> str:
@@ -105,8 +105,13 @@ def run_one(M: float, a: float, m_DM: float | None, blackhawkdir: Path) -> Path:
                 raise RuntimeError(f"BlackHawk failed with exit code {exc.returncode}, see {dest / 'run_blackhawk.log'}") from exc
 
         files = KEEP + (DM_FILES if m_DM is not None else []) + [name+".txt"]
-        for f in files:
-            shutil.copy(work/"results"/name/f, dest/f)
+        try:
+            for f in files:
+                shutil.copy(work/"results"/name/f, dest/f)
+        except FileNotFoundError as exc:
+            run_dir = work/"results"/name
+            present = sorted(p.name for p in run_dir.iterdir()) if run_dir.is_dir() else "folder missing"
+            raise FileNotFoundError(f"{exc.filename} not found; {run_dir.name} contains: {present}") from exc
 #        shutil.copytree(work/"results", dest, dirs_exist_ok=True)
         return dest
 
