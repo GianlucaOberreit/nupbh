@@ -18,7 +18,7 @@ masses = np.logspace(13, 19, (19-13)*20+1, dtype=float)
 #masses = [1e13, 1e14, 1e15, 2e15, 4e15] 
 spins = [0., 0.5, 0.9, 0.9999]
 scalar_masses = [5, 10, 30, 50]
-jobs = [(M, a, scalar_mass) for (M,a, scalar_mass) in product(masses, spins, [None, *scalar_masses])]
+jobs = [(M, a, m_DM) for (M,a, m_DM) in product(masses, spins, [None, *scalar_masses])]
 
 Job = tuple[float, float, int|None]
 
@@ -29,13 +29,13 @@ DM_FILES = ["DM_primary_spectrum.txt"]
 def pretty_sci_notation(x: float) -> str:
     return f"{x:.4g}".replace("+", "") # 1.10e+16 -> 1.1e16
 
-def run_name(M: float, a: float, scalar_mass: float | None = None) -> str:
+def run_name(M: float, a: float, m_DM: float | None = None) -> str:
     name = f"M{pretty_sci_notation(M)}a{a:g}"
-    if scalar_mass is not None:
-        name += f"mDM{scalar_mass}"
+    if m_DM is not None:
+        name += f"mDM{m_DM}"
     return name
 
-def update_params(M: float, a: float, scalar_mass: float|None, path: Path) -> None:
+def update_params(M: float, a: float, m_DM: float|None, path: Path) -> None:
     params = {}
     for line in path.read_text().splitlines():
         line = line.partition("#")[0]
@@ -55,13 +55,13 @@ def update_params(M: float, a: float, scalar_mass: float|None, path: Path) -> No
         "Emin": f"{1e-2 * 1.06e13 / M}", # Values taken from nuhawkhunter
         "Emax": f"{1e5 * 1.06e13 / M}", # Values taken from nuhawkhunter
         "grav": "0",
-        "destination_folder": run_name(M, a, scalar_mass),
+        "destination_folder": run_name(M, a, m_DM),
     }
     
-    if scalar_mass is not None:
+    if m_DM is not None:
         updates |= { # | operator merges dictionaries
             "add_DM": "1",
-            "m_DM": f"{scalar_mass / 1e3}",
+            "m_DM": f"{m_DM / 1e3}",
             "spin_DM": "0.",
             "dof_DM": "1",
         }
@@ -73,8 +73,8 @@ def update_params(M: float, a: float, scalar_mass: float|None, path: Path) -> No
         
     path.write_text("".join(f"{k} = {v}\n" for k, v in params.items()))
 
-def run_one(M: float, a: float, scalar_mass: float | None, blackhawkdir: Path) -> Path:
-    name = run_name(M, a, scalar_mass)
+def run_one(M: float, a: float, m_DM: float | None, blackhawkdir: Path) -> Path:
+    name = run_name(M, a, m_DM)
     print(f"start {name}", flush=True)
     dest = OUT/name
     dest.mkdir(parents=True, exist_ok=True)
@@ -82,12 +82,12 @@ def run_one(M: float, a: float, scalar_mass: float | None, blackhawkdir: Path) -
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp) / ARCHIVE_NAME
         shutil.copytree(blackhawkdir, work)
-        if scalar_mass is not None:
+        if m_DM is not None:
             for fg in ("f", "g"):
-                shutil.copy( TABLES/f"{fg}_add0_m{scalar_mass}_nograv.txt", work/"src"/"tables"/f"fM_tables/{fg}M_add0_nograv.txt")
+                shutil.copy( TABLES/f"{fg}_add0_m{m_DM}_nograv.txt", work/"src"/"tables"/f"fM_tables/{fg}M_add0_nograv.txt")
         shutil.copy(EXECUTABLE, work)
         
-        update_params(M, a, scalar_mass, work / "parameters.txt")
+        update_params(M, a, m_DM, work / "parameters.txt")
 
         try:
             with open(dest / "run_blackhawk.log", "w") as log:
@@ -104,7 +104,7 @@ def run_one(M: float, a: float, scalar_mass: float | None, blackhawkdir: Path) -
             if exc.returncode != 1:
                 raise RuntimeError(f"BlackHawk failed with exit code {exc.returncode}, see {dest / 'run_blackhawk.log'}") from exc
 
-        files = KEEP + (DM_FILES if scalar_mass is not None else []) + [name+".txt"]
+        files = KEEP + (DM_FILES if m_DM is not None else []) + [name+".txt"]
         for f in files:
             shutil.copy(work/"results"/name/f, dest/f)
 #        shutil.copytree(work/"results", dest, dirs_exist_ok=True)
