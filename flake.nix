@@ -12,6 +12,7 @@
           python = pkgs.python3.withPackages (ps: with ps; [
             numpy scipy astropy matplotlib pytest pytest-cov
             jupyterlab ipykernel nbformat nbclient setuptools
+            xarray
           ]);
         in {
           default = pkgs.mkShell {
